@@ -1,0 +1,15 @@
+out/
+out-bench/
+data/
+*.class
+
+# LaTeX build files
+*.aux
+*.log
+!results/bench.log
+*.out
+*.toc
+*.synctex.gz
+*.fdb_latexmk
+*.fls
+report/*.pdf
