@@ -1,0 +1,351 @@
+\documentclass[11pt,a4paper]{article}
+\usepackage[utf8]{inputenc}
+\usepackage[T1]{fontenc}
+\usepackage{lmodern}
+\usepackage[margin=2.3cm]{geometry}
+\usepackage{amsmath,amssymb}
+\usepackage{graphicx}
+\usepackage{booktabs}
+\usepackage{float}
+\usepackage{caption}
+\usepackage{algorithm}
+\usepackage[noend]{algpseudocode}
+\usepackage{enumitem}
+\usepackage[hidelinks]{hyperref}
+
+\graphicspath{{figures/}}
+\setlength{\parskip}{4pt}
+\setlist{itemsep=1pt,topsep=3pt}
+\newcommand{\tablefont}{\small}
+
+\begin{document}
+
+% ======================================================================= title page
+\begin{titlepage}
+\centering
+{\large USTHB, Computer Science Faculty \hfill SOFT.ENG-ING3}\\[2pt]
+{\large Advanced Algorithms and Complexity \hfill 2026/2027}\\[0.5cm]
+\rule{\linewidth}{0.6pt}\\[2.5cm]
+{\Huge\bfseries The Knapsack Problem}\\[0.4cm]
+{\Large Implementation and Experimental Performance Analysis}\\[2.5cm]
+{\large\bfseries Group members}\\[0.3cm]
+\begin{tabular}{ll}
+\textsc{Member One} & Matricule 0000000000\\
+\textsc{Member Two} & Matricule 0000000000\\
+\textsc{Member Three} & Matricule 0000000000\\
+\textsc{Member Four} & Matricule 0000000000\\
+\end{tabular}\\[2cm]
+{\large Instructor: D.~Anane}\\[0.3cm]
+{\large December 2026}
+\vfill
+\end{titlepage}
+
+\tableofcontents
+\newpage
+
+% ======================================================================= 1
+\section{Introduction}
+
+The knapsack problem asks which items to put in a bag of limited capacity so that the total value
+carried is as large as possible. It models many real decisions: choosing projects under a budget,
+loading cargo, allocating memory or bandwidth, or cutting raw material. It is one of Karp's 21
+NP-complete problems in its decision form, yet it also admits a pseudo-polynomial dynamic
+programming algorithm and, in its fractional variant, an exact greedy algorithm. This makes it an
+ideal case study for comparing algorithmic paradigms.
+
+We study two variants:
+\begin{itemize}
+  \item the \textbf{0/1 knapsack problem}, where each item is either taken whole or left out,
+        solved by \emph{exhaustive search} (recursive DFS, iterative DFS, BFS) and by
+        \emph{dynamic programming} (top-down with memoization, bottom-up with tabulation);
+  \item the \textbf{fractional knapsack problem}, where any fraction of an item may be taken,
+        solved by three \emph{greedy} strategies (highest value, lowest weight, highest
+        value-to-weight ratio first).
+\end{itemize}
+
+The objectives of the project are to implement these eight algorithms so that each returns both
+the optimal (or greedy) value and the corresponding solution, to run them on the provided benchmark
+of 15\,000 instances, and to relate the measured execution time, memory use and solution quality to
+the theoretical complexity of each algorithm.
+
+All code is written in Java (no external library) and is available in the group's GitHub
+repository; Appendix~\ref{app:run} explains how to build and run it.
+
+% ======================================================================= 2
+\section{Problem Definition}
+
+\paragraph{Instance.} $n$ items; item $i\in\{1,\dots,n\}$ has a weight $w_i\in\mathbb{N}^{*}$ and a
+value (profit) $v_i\in\mathbb{N}$; a knapsack of capacity $W\in\mathbb{N}$.
+
+\paragraph{0/1 knapsack.} Find $x\in\{0,1\}^n$ that
+\[
+  \text{maximizes } \sum_{i=1}^{n} v_i x_i
+  \quad\text{subject to}\quad \sum_{i=1}^{n} w_i x_i \le W .
+\]
+$x_i=1$ means item $i$ is taken. The search space has $2^n$ candidate subsets. The decision version
+(``is there a subset of value $\ge K$?'') is NP-complete, so no polynomial algorithm is known.
+
+\paragraph{Fractional knapsack.} Same objective, but $x\in[0,1]^n$: any fraction $x_i$ of item $i$
+may be taken, contributing $x_i v_i$ to the value and $x_i w_i$ to the weight. This is a linear
+program; it is solvable exactly in $O(n\log n)$ by the greedy ratio rule (Section~\ref{sec:greedy}).
+Its optimum is always an upper bound for the 0/1 optimum of the same instance, since every 0/1
+solution is also a fractional one.
+
+% ======================================================================= 3
+\section{Algorithm Design and Implementation}
+\label{sec:design}
+
+\subsection{Exhaustive search on the decision tree}
+All three exhaustive algorithms explore the same binary \emph{decision tree}: the root is the empty
+selection, a node at depth $i$ has decided items $1..i$, its two children decide item $i+1$
+(\emph{include} or \emph{exclude}), and the $2^n$ leaves at depth $n$ are the complete subsets.
+Each node carries its current weight and value. The \emph{include} child is only generated when the
+item still fits ($\text{weight}+w_{i+1}\le W$). This feasibility check removes only infeasible
+subtrees: every feasible subset is still enumerated, so the search remains exhaustive and exact, but
+the number of visited nodes depends on the capacity (Section~\ref{sec:res-es}). No bound-based
+pruning (branch and bound) is used. The best leaf found so far is kept.
+
+\begin{itemize}
+  \item \textbf{Recursive DFS} follows the tree with recursive calls; the call stack holds the path
+        from the root to the current node. The current selection is a boolean array that is
+        updated before and after each recursive call (backtracking) and copied when a better leaf
+        is found.
+  \item \textbf{Iterative DFS} replaces the call stack by an explicit \emph{stack} (LIFO). Each stack
+        entry stores the level, weight, value and the selection as a 64-bit mask. The
+        \emph{exclude} child is pushed before the \emph{include} child, so nodes are visited in exactly
+        the same order as in the recursive version.
+  \item \textbf{BFS} explores level by level with a \emph{FIFO} frontier: level $i+1$ is built from
+        all nodes of level $i$. We store each level in three parallel primitive arrays (weight,
+        value, 64-bit mask) to avoid one Java object per node.
+\end{itemize}
+
+\subsection{Dynamic programming}
+Both DP versions exploit \emph{optimal substructure}: the best way to fill capacity $c$ with items
+$i..n$ either skips item $i$ or takes it and then fills $c-w_i$ optimally with items $i+1..n$. Many
+different item subsets lead to the same pair (item index, remaining capacity), so there are only
+$n(W+1)$ distinct sub-problems instead of $2^n$ subsets.
+
+\begin{itemize}
+  \item \textbf{Top-down (memoization).}
+        State $F(i,c)$ = best value obtainable from items $i,\dots,n$ with remaining capacity $c$.\\
+        Base case: $F(n+1,c)=0$ for all $c$.\\
+        Recurrence: $F(i,c)=\max\bigl(F(i+1,c),\ v_i+F(i+1,c-w_i)\bigr)$, the second term only if $w_i\le c$.\\
+        Answer: $F(1,W)$. The function is written recursively; each computed value is stored in a
+        flat \texttt{int} array of $n(W+1)$ cells initialized to $-1$ (``not computed'').
+        Only the states reachable from $(1,W)$ are computed.
+  \item \textbf{Bottom-up (tabulation).}
+        State $T[i][c]$ = best value using the first $i$ items with capacity $c$.\\
+        Base case: $T[0][c]=0$ for all $c$.\\
+        Recurrence: $T[i][c]=\max\bigl(T[i-1][c],\ v_i+T[i-1][c-w_i]\bigr)$, the second term only if $w_i\le c$.\\
+        Answer: $T[n][W]$. The $(n+1)\times(W+1)$ table is filled row by row with two nested loops,
+        stored as one flat \texttt{int} array (row-major) for cache-friendly access.
+\end{itemize}
+Both versions keep the whole table so that the chosen items can be \textbf{reconstructed}: walking
+from the answer cell, item $i$ was taken exactly when its row value differs from the value without
+it, and the capacity is then reduced by $w_i$.
+
+\subsection{Greedy strategies for the fractional knapsack}
+\label{sec:greedy}
+The three strategies share one procedure: sort the items by a key, then take whole items in that
+order while they fit; the first item that does not fit is taken \emph{fractionally} to fill the
+knapsack exactly, and the algorithm stops. Only the sort key changes:
+\begin{itemize}
+  \item \textbf{S1} highest value $v_i$ first;
+  \item \textbf{S2} lowest weight $w_i$ first;
+  \item \textbf{S3} highest ratio $v_i/w_i$ first. Ratios are compared exactly by cross-multiplication
+        ($v_a w_b$ vs.\ $v_b w_a$ in 64-bit integers) to avoid floating-point ties.
+\end{itemize}
+Ties are broken by the smaller item identifier so that results are deterministic. The output is the
+list of (item, fraction) pairs and the total value.
+
+% ======================================================================= 4
+\section{Theoretical Complexity Analysis and Implementation Details}
+\label{sec:complexity}
+
+\subsection{Worst-case complexity}
+Let $n$ be the number of items and $W$ the capacity.
+
+\paragraph{Exhaustive search.} The decision tree has $2^{n+1}-1$ nodes and each node costs $O(1)$
+(the 64-bit mask makes the child construction constant-time), so all three versions run in
+$\Theta(2^n)$ time in the worst case (when all items fit, e.g.\ $W\ge\sum w_i$). Recording a new best
+leaf costs $O(n)$ for the recursive version (array copy) but this happens at most once per leaf and
+in practice rarely. The versions differ in \emph{space}:
+\begin{itemize}
+  \item Recursive DFS: $O(n)$, the recursion depth is $n+1$ plus two $n$-entry arrays.
+  \item Iterative DFS: $O(n)$, the stack holds at most one pending sibling per level, i.e.\ at most
+        $n+1$ entries.
+  \item BFS: $O(2^n)$, the whole frontier of the deepest level must be stored: level $i$ holds up to
+        $2^i$ nodes, so building level $n$ requires up to $2^{n-1}+2^n$ nodes in memory.
+\end{itemize}
+
+\paragraph{Dynamic programming.} There are $n(W+1)$ states, each computed in $O(1)$ from two others,
+so both versions take $\Theta(nW)$ time and $\Theta(nW)$ space for the table (we keep it whole to
+rebuild the solution; reconstruction adds $O(n)$). The top-down version adds an $O(n)$ recursion
+stack and computes only the reachable states, so its time is $O(\min(nW, 2^n))$: when $W$ is large and
+$n$ small, the reachable states can be far fewer than the table. This is \emph{pseudo-polynomial}:
+polynomial in the numeric value $W$ but exponential in its size $\log_2 W$ bits.
+
+\paragraph{Greedy.} Sorting costs $O(n\log n)$, the selection loop $O(n)$, so each strategy runs in
+$O(n\log n)$ time and $O(n)$ space (the index array). The three strategies have the same complexity;
+only the comparison function differs.
+
+\begin{table}[H]
+\centering\tablefont
+\begin{tabular}{lll}
+\toprule
+Algorithm & Time (worst case) & Extra space \\
+\midrule
+Recursive DFS & $\Theta(2^n)$ & $O(n)$ (call stack) \\
+Iterative DFS & $\Theta(2^n)$ & $O(n)$ (explicit stack) \\
+BFS & $\Theta(2^n)$ & $O(2^n)$ (frontier queue) \\
+DP top-down (memoization) & $O(nW)$, at most $O(2^n)$ states reached & $O(nW)$ + $O(n)$ stack \\
+DP bottom-up (tabulation) & $\Theta(nW)$ & $\Theta(nW)$ \\
+Greedy S1, S2, S3 & $O(n\log n)$ & $O(n)$ \\
+\bottomrule
+\end{tabular}
+\caption{Theoretical complexities of the implemented algorithms.}
+\label{tab:complexity}
+\end{table}
+
+\subsection{Implementation details}
+\begin{itemize}
+  \item \textbf{Language and environment.} Java 17 source level, no external library. Each
+        algorithm is a static method returning a \texttt{Solution} (value, sorted item identifiers,
+        number of visited nodes or computed states, peak size of the main data structure).
+        Fractional strategies return the items in the order taken and the fraction of each.
+  \item \textbf{Validation.} Every returned 0/1 solution is checked by the benchmark (item ids valid,
+        total weight $\le W$, value equal to the sum of the selected profits). A self-test compares
+        all five exact algorithms with brute-force enumeration on 3\,000 random instances, and checks
+        that S3 is never beaten by S1/S2 and is always $\ge$ the 0/1 optimum.
+  \item \textbf{Primitive arrays.} Frontiers, stacks and DP tables are flat primitive arrays
+        (\texttt{int[]}, \texttt{long[]}) instead of collections of objects. A Java object costs
+        about 16 bytes of header, so a queue of node objects would need several times more memory.
+  \item \textbf{Selection as a bit mask.} In iterative DFS and BFS the selected items are a
+        64-bit mask, so creating a child is $O(1)$. This limits these two versions to $n\le64$,
+        which is far beyond what exhaustive search can process anyway ($2^{64}$ leaves).
+  \item \textbf{Deep recursion.} The program runs in a thread with a 256~MB stack, because the
+        top-down DP recurses $n$ levels deep (up to 10\,000).
+  \item \textbf{Limits.} Each run receives a \texttt{Budget}: the algorithms check the clock every
+        16\,384 nodes or states (or every DP row) and stop with a \emph{time-limit} exception; the
+        size of the main structure is checked before allocation and the run stops with a
+        \emph{memory-limit} exception if it exceeds 2~GiB. These outcomes are recorded as
+        \texttt{TIMEOUT} or \texttt{MEMORY\_LIMIT}, never as a time.
+\end{itemize}
+
+\subsection{Pseudocode}
+
+\begin{algorithm}[H]
+\caption{Recursive DFS}
+\begin{algorithmic}[1]
+\Procedure{DFS}{$i$, $weight$, $value$} \Comment{global: $best$, $bestSet$, $cur[1..n]$}
+  \If{$i = n+1$} \Comment{leaf: complete subset}
+    \If{$value > best$} $best \gets value$; $bestSet \gets$ copy of $cur$ \EndIf
+    \State \Return
+  \EndIf
+  \If{$weight + w_i \le W$} \Comment{include item $i$}
+    \State $cur[i] \gets 1$; \Call{DFS}{$i+1$, $weight + w_i$, $value + v_i$}; $cur[i] \gets 0$
+  \EndIf
+  \State \Call{DFS}{$i+1$, $weight$, $value$} \Comment{exclude item $i$}
+\EndProcedure
+\State $best \gets -1$; \Call{DFS}{$1, 0, 0$}; \Return $(best, bestSet)$
+\end{algorithmic}
+\end{algorithm}
+
+\begin{algorithm}[H]
+\caption{Iterative DFS (explicit stack)}
+\begin{algorithmic}[1]
+\Function{IterativeDFS}{$w, v, W$}
+  \State $S \gets$ empty stack; \Call{Push}{$S$, $(1, 0, 0, \emptyset)$}; $best \gets -1$
+  \While{$S$ not empty}
+    \State $(i, weight, value, set) \gets$ \Call{Pop}{$S$}
+    \If{$i = n+1$}
+      \If{$value > best$} $(best, bestSet) \gets (value, set)$ \EndIf
+      \State \textbf{continue}
+    \EndIf
+    \State \Call{Push}{$S$, $(i+1, weight, value, set)$} \Comment{exclude: pushed first, popped last}
+    \If{$weight + w_i \le W$}
+      \State \Call{Push}{$S$, $(i+1, weight + w_i, value + v_i, set \cup \{i\})$} \Comment{include}
+    \EndIf
+  \EndWhile
+  \State \Return $(best, bestSet)$
+\EndFunction
+\end{algorithmic}
+\end{algorithm}
+
+\begin{algorithm}[H]
+\caption{BFS (level by level)}
+\begin{algorithmic}[1]
+\Function{BFS}{$w, v, W$}
+  \State $L \gets [(0, 0, \emptyset)]$ \Comment{frontier of level 0: (weight, value, set)}
+  \For{$i \gets 1$ \textbf{to} $n$}
+    \State $L' \gets$ empty list
+    \ForAll{$(weight, value, set) \in L$}
+      \State append $(weight, value, set)$ to $L'$ \Comment{exclude}
+      \If{$weight + w_i \le W$} append $(weight + w_i, value + v_i, set \cup \{i\})$ to $L'$ \EndIf
+    \EndFor
+    \State $L \gets L'$
+  \EndFor
+  \State \Return the element of $L$ with the largest value
+\EndFunction
+\end{algorithmic}
+\end{algorithm}
+
+\begin{algorithm}[H]
+\caption{Top-down dynamic programming (memoization)}
+\begin{algorithmic}[1]
+\State $M[1..n][0..W] \gets -1$
+\Function{F}{$i$, $c$}
+  \If{$i = n+1$} \Return $0$ \EndIf
+  \If{$M[i][c] \ne -1$} \Return $M[i][c]$ \EndIf
+  \State $best \gets$ \Call{F}{$i+1$, $c$}
+  \If{$w_i \le c$} $best \gets \max(best,\ v_i + $ \Call{F}{$i+1$, $c - w_i$}$)$ \EndIf
+  \State $M[i][c] \gets best$; \Return $best$
+\EndFunction
+\State $opt \gets$ \Call{F}{$1$, $W$}; $c \gets W$; $set \gets \emptyset$
+\For{$i \gets 1$ \textbf{to} $n$} \Comment{reconstruction}
+  \If{$M[i][c] \ne M[i+1][c]$} $set \gets set \cup \{i\}$; $c \gets c - w_i$ \EndIf
+  \Comment{$M[n+1][\cdot] = 0$}
+\EndFor
+\State \Return $(opt, set)$
+\end{algorithmic}
+\end{algorithm}
+
+\begin{algorithm}[H]
+\caption{Bottom-up dynamic programming (tabulation)}
+\begin{algorithmic}[1]
+\State $T[0][c] \gets 0$ for all $c \in 0..W$
+\For{$i \gets 1$ \textbf{to} $n$}
+  \For{$c \gets 0$ \textbf{to} $W$}
+    \State $T[i][c] \gets T[i-1][c]$
+    \If{$w_i \le c$} $T[i][c] \gets \max(T[i][c],\ v_i + T[i-1][c - w_i])$ \EndIf
+  \EndFor
+\EndFor
+\State $c \gets W$; $set \gets \emptyset$
+\For{$i \gets n$ \textbf{downto} $1$} \Comment{reconstruction}
+  \If{$T[i][c] \ne T[i-1][c]$} $set \gets set \cup \{i\}$; $c \gets c - w_i$ \EndIf
+\EndFor
+\State \Return $(T[n][W], set)$
+\end{algorithmic}
+\end{algorithm}
+
+\begin{algorithm}[H]
+\caption{Greedy fractional knapsack (strategy S1, S2 or S3)}
+\begin{algorithmic}[1]
+\Function{Greedy}{$w, v, W$, $key$} \Comment{$key$: $-v_i$ (S1), $w_i$ (S2) or $-v_i/w_i$ (S3)}
+  \State $order \gets$ items sorted by increasing $key$ (ties: smaller identifier)
+  \State $rem \gets W$; $total \gets 0$; $sol \gets [\,]$
+  \ForAll{$i \in order$ \textbf{while} $rem > 0$}
+    \If{$w_i \le rem$}
+      \State $rem \gets rem - w_i$; $total \gets total + v_i$; append $(i, 1)$ to $sol$
+    \Else
+      \State $f \gets rem / w_i$; $total \gets total + f\, v_i$; append $(i, f)$ to $sol$; $rem \gets 0$
+    \EndIf
+  \EndFor
+  \State \Return $(total, sol)$
+\EndFunction
+\end{algorithmic}
+\end{algorithm}
+
+%%RESULTS%%
+
+\end{document}
