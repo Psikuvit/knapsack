@@ -306,10 +306,20 @@ final class Summary {
 
     private static void figures(Path dir, List<Run> runs, TreeMap<Integer, List<Inst>> byN, TreeSet<Integer> exN,
                                 List<Frac> fracs) throws IOException {
-        Chart c = new Chart("Exhaustive search: execution time", "number of items n",
+        Chart c = new Chart("Exhaustive search: execution time (instances solved by all three)", "number of items n",
                 "mean time per instance (ms, log scale)", false, true);
-        for (Algorithm a : EX) c.line(a.label, series(exN, n -> mean(okRuns(byN.get(n), a), r -> r.ms)));
+        for (Algorithm a : EX)
+            c.line(a.label, series(exN, n -> meanInst(filter(byN.get(n), in -> in.allOk(EX)), in -> in.runs.get(a).ms)));
         c.save(dir.resolve("fig_exhaustive_time.png"));
+
+        c = new Chart("Exhaustive search: time vs nodes visited (every solved run)", "nodes visited (log scale)",
+                "time (ms, log scale)", true, true);
+        for (Algorithm a : EX) {
+            List<double[]> pts = new ArrayList<>();
+            for (Run r : runs) if (r.algo == a && r.ok()) pts.add(new double[]{r.states, r.ms});
+            c.scatter(a.label, pts);
+        }
+        c.save(dir.resolve("fig_exhaustive_scatter.png"));
 
         c = new Chart("Exhaustive search: nodes of the decision tree", "number of items n",
                 "nodes (log scale)", false, true);
@@ -357,7 +367,7 @@ final class Summary {
         TreeMap<Integer, List<Frac[]>> gByN = new TreeMap<>();
         for (Frac[] g : byId.values()) gByN.computeIfAbsent(g[0].n, k -> new ArrayList<>()).add(g);
         c = new Chart("Fractional knapsack: loss against the optimum (S3)", "number of items n (log scale)",
-                "mean gap to optimal value (%)", true, false).legendRight();
+                "mean gap to optimal value (%)", true, false).legendAt(0.03, 0.35);
         for (Greedy.Strategy s : Greedy.Strategy.values())
             c.line(s.label, series(gByN.keySet(), n -> avg(gByN.get(n), g -> gap(g, s.ordinal()))));
         c.save(dir.resolve("fig_greedy_gap.png"));

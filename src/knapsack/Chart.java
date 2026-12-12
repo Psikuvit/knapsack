@@ -34,7 +34,7 @@ final class Chart {
     private final String title, xLabel, yLabel;
     private final boolean logX, logY;
     private final List<Series> series = new ArrayList<>();
-    private boolean legendRight;
+    private double legendX = -1, legendY = -1;
 
     Chart(String title, String xLabel, String yLabel, boolean logX, boolean logY) {
         this.title = title; this.xLabel = xLabel; this.yLabel = yLabel; this.logX = logX; this.logY = logY;
@@ -44,7 +44,8 @@ final class Chart {
 
     Chart scatter(String name, List<double[]> points) { return add(name, points, false); }
 
-    Chart legendRight() { legendRight = true; return this; }
+    /** Places the legend's top-left corner at a fraction of the plot area (default: top-left). */
+    Chart legendAt(double fx, double fy) { legendX = fx; legendY = fy; return this; }
 
     private Chart add(String name, List<double[]> pts, boolean line) {
         List<double[]> ok = new ArrayList<>();
@@ -122,7 +123,7 @@ final class Chart {
         int lw = 0;
         for (Series se : series) lw = Math.max(lw, fm.stringWidth(se.name));
         int boxW = lw + 80, boxH = 16 + 34 * series.size();
-        int bx = legendRight ? LEFT + pw - boxW - 16 : LEFT + 16, by = TOP + 16;
+        int bx = legendX < 0 ? LEFT + 16 : LEFT + (int) (legendX * pw), by = legendY < 0 ? TOP + 16 : TOP + (int) (legendY * ph);
         g.setColor(new Color(255, 255, 255, 235));
         g.fillRect(bx, by, boxW, boxH);
         g.setColor(Color.GRAY);
