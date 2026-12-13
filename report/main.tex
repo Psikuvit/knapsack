@@ -346,6 +346,460 @@ Greedy S1, S2, S3 & $O(n\log n)$ & $O(n)$ \\
 \end{algorithmic}
 \end{algorithm}
 
-%%RESULTS%%
+% ======================================================================= 5
+\section{Experimental Setup}
+\label{sec:setup}
+
+\subsection{Benchmark datasets}
+The provided benchmark contains 15\,000 instances: 15 sizes
+$n\in\{10,20,30,50,75,100,150,250,400,650,1000,1600,2500,4000,10000\}$, with 1\,000 instances per
+size made of 100 replicates of 10 families. Weights and values are integers in $[1,1000]$.
+Inspecting the items shows how each family is built:
+\begin{itemize}
+  \item \texttt{uncorrelated}: $w_i$ and $v_i$ independent;
+        \texttt{weakly\_correlated}: $v_i$ close to $w_i$;
+  \item \texttt{strongly\_correlated}: $v_i=w_i+100$;
+        \texttt{inverse\_strongly\_correlated}: $v_i=w_i-100$;
+  \item \texttt{subset\_sum}: $v_i=w_i$; \texttt{almost\_equal\_weights}: all $w_i$ within a few
+        units of each other;
+  \item \texttt{multiple\_optima}: all items identical, so many subsets are optimal;
+  \item \texttt{greedy\_trap}: a few heavy items of weight about $W/2$ plus light, very profitable
+        items, with a small capacity ($W<1000$);
+  \item \texttt{small\_capacity} and \texttt{large\_capacity}: random items with a capacity that is a
+        small or large fraction of the total weight.
+\end{itemize}
+The capacity grows roughly linearly with $n$ (mean $W$: 2\,314 for $n=10$, 229\,370 for $n=1000$,
+2.2 million for $n=10\,000$), except for \texttt{greedy\_trap} where $W<1000$ for every $n$.
+No reference solutions are included in the archive, so correctness is established by agreement
+between independent algorithms and by the brute-force self-test (Section~\ref{sec:complexity}).
+
+\subsection{Environment}
+All measurements were taken on the same machine in one session: Intel Core i5-13400F (10 cores,
+only one used), 16~GB RAM, Windows~11, Java~25 (Zulu OpenJDK) with a 6~GB heap
+(\texttt{-Xmx6g}). Programs were compiled for Java~17.
+
+\subsection{Protocol}
+\begin{itemize}
+  \item \textbf{Instances.} 0/1 algorithms: all 1\,000 instances for $n=10$ and $n=20$; for
+        $n\ge30$, replicates 1--5 of each family, i.e.\ 50 instances per size covering all 10
+        families. Greedy strategies: all 15\,000 instances.
+  \item \textbf{Exhaustive search} was attempted for $n\le50$. Beyond that, $2^{75}\approx3.8\times10^{22}$
+        nodes is out of reach whatever the implementation.
+  \item \textbf{Limits.} Each run has a 10~s time limit and a 2~GiB limit on its main data
+        structure (frontier, stack or DP table). A run that exceeds them is recorded as
+        \texttt{TIMEOUT} or \texttt{MEMORY\_LIMIT}; no time is invented or extrapolated for it.
+  \item \textbf{Repetitions.} A run shorter than 1~s is repeated 5 times and the mean is reported;
+        longer runs are measured once. Every greedy run is repeated 5 times.
+  \item \textbf{JIT warm-up.} The Java virtual machine compiles hot code while it runs, so every
+        algorithm is first executed on 200 small instances, 20 times, before any measurement.
+        Without it the first runs are slower by orders of magnitude (see the demo in
+        Appendix~\ref{app:run}).
+\end{itemize}
+
+\subsection{Metrics}
+\begin{itemize}
+  \item \textbf{Execution time} (ms), measured with \texttt{System.nanoTime}, including the
+        reconstruction of the solution and, for DP, the table allocation.
+  \item \textbf{Nodes / states}: nodes of the decision tree visited (exhaustive), DP states
+        computed (top-down) or table cells filled (bottom-up).
+  \item \textbf{Peak memory} of the main data structure, counted exactly from its size: 24 bytes
+        per explicit-stack entry, 20 bytes per BFS frontier node, 12 bytes of arguments per
+        recursive call, 4 bytes per DP cell. The JVM's own overhead (object headers, real stack
+        frames) comes on top, so these are lower bounds that are comparable across algorithms.
+  \item \textbf{Solution quality}: optimal value and item set (0/1); total value, items and
+        fractions, and the relative gap to S3 (fractional):
+        $\text{gap}_s = 100\,(V_{S3}-V_s)/V_{S3}$.
+\end{itemize}
+Raw measurements are in \texttt{results/zero\_one.csv} (one line per algorithm and instance,
+including the selected items), \texttt{results/fractional.csv} and
+\texttt{results/fractional\_solutions.csv} (items and fractions for the sampled instances with
+$n\le1000$). All tables and figures below are generated from these files by the program.
+
+% ======================================================================= 6
+\section{Experimental Results and Comparative Analysis}
+\label{sec:results}
+
+Table~\ref{tab:status} summarizes the outcome of every 0/1 run as
+\emph{solved / timeout / memory limit}.
+
+\begin{table}[H]
+\centering\tablefont
+\resizebox{\linewidth}{!}{\input{tables/tab_status.tex}}
+\caption{Outcome of each 0/1 run: solved / \texttt{TIMEOUT} (10 s) / \texttt{MEMORY\_LIMIT} (2 GiB).
+``--'' = not attempted.}
+\label{tab:status}
+\end{table}
+
+\subsection{Exhaustive search}
+\label{sec:res-es}
+
+\begin{table}[H]
+\centering\tablefont
+\input{tables/tab_exhaustive_time.tex}
+\caption{Exhaustive search: instances solved and mean time over the solved instances.}
+\label{tab:es-time}
+\end{table}
+
+\begin{table}[H]
+\centering\tablefont
+\resizebox{\linewidth}{!}{\input{tables/tab_exhaustive_family.tex}}
+\caption{Exhaustive search by family: mean capacity and nodes visited at $n=30$, instances solved
+(out of 5) at $n=30$ and $n=50$.}
+\label{tab:es-family}
+\end{table}
+
+\begin{table}[H]
+\centering\tablefont
+\input{tables/tab_exhaustive_memory.tex}
+\caption{Peak memory of the search structure on the instances solved by all three algorithms.}
+\label{tab:es-mem}
+\end{table}
+
+\begin{figure}[H]
+\centering
+\includegraphics[width=0.82\linewidth]{fig_exhaustive_time.png}
+\caption{Execution time of the exhaustive algorithms on the instances solved by all three. For
+$n\ge30$ these are only the easy \texttt{greedy\_trap} and \texttt{small\_capacity} instances, which
+is why the curve drops after $n=20$.}
+\label{fig:es-time}
+\end{figure}
+
+\begin{figure}[H]
+\centering
+\includegraphics[width=0.82\linewidth]{fig_exhaustive_scatter.png}
+\caption{Time versus number of visited nodes for every solved exhaustive run. All points lie on a
+line of slope~1: the time is proportional to the number of nodes.}
+\label{fig:es-scatter}
+\end{figure}
+
+\begin{figure}[H]
+\centering
+\includegraphics[width=0.49\linewidth]{fig_exhaustive_nodes.png}\hfill
+\includegraphics[width=0.49\linewidth]{fig_exhaustive_memory.png}
+\caption{Left: nodes of the full tree $2^{n+1}-1$ and nodes actually visited (mean over solved
+instances). Right: peak memory of the search structure (log scale).}
+\label{fig:es-nodes-mem}
+\end{figure}
+
+\paragraph{Interpretation.} Figure~\ref{fig:es-scatter} is the key result: whatever the instance,
+time is proportional to the number of visited nodes, at roughly $2.5\times10^{8}$ nodes per second
+for iterative DFS (a full tree of $2^{31}$ nodes in 8.4~s on \texttt{large\_capacity}, $n=30$). The
+number of nodes, in turn, is close to $2^{n+1}$ when most items fit
+(Table~\ref{tab:es-family}: $2.15\times10^9\approx 2^{31}$ for \texttt{large\_capacity} at $n=30$),
+and much smaller when the capacity cuts the tree (\texttt{small\_capacity}: 81\,137 nodes;
+\texttt{greedy\_trap}: 524). Each extra item doubles the work, so going from $n=20$ to $n=30$
+multiplies the time by about $2^{10}\approx1000$ (5~ms to about 5~s), exactly as $\Theta(2^n)$
+predicts.
+
+\subsection{Dynamic programming}
+
+\begin{table}[H]
+\centering\tablefont
+\resizebox{\linewidth}{!}{\input{tables/tab_dp.tex}}
+\caption{Dynamic programming: instances solved, mean time over the solved instances, top-down /
+bottom-up time ratio and share of the table computed by top-down (instances solved by both), mean
+table size of bottom-up.}
+\label{tab:dp}
+\end{table}
+
+\begin{table}[H]
+\centering\tablefont
+\resizebox{\linewidth}{!}{\input{tables/tab_dp_family.tex}}
+\caption{Dynamic programming at $n=1000$ by family (5 instances each). ``Required table'' is
+$4(n+1)(W+1)$ bytes.}
+\label{tab:dp-family}
+\end{table}
+
+\begin{figure}[H]
+\centering
+\includegraphics[width=0.82\linewidth]{fig_dp_time.png}
+\caption{Top-down vs.\ bottom-up DP, mean time on the instances solved by both. For $n\ge1600$ only
+the instances whose table fits in 2~GiB remain (mostly small capacities), which explains the drop.}
+\label{fig:dp-time}
+\end{figure}
+
+\begin{figure}[H]
+\centering
+\includegraphics[width=0.82\linewidth]{fig_dp_cells.png}
+\caption{Time of every solved DP run versus the table size $n(W+1)$. Both clouds follow a line of
+slope~1: the time is proportional to $nW$, as predicted by the $\Theta(nW)$ analysis.}
+\label{fig:dp-cells}
+\end{figure}
+
+\paragraph{Interpretation.} Figure~\ref{fig:dp-cells} confirms the pseudo-polynomial complexity:
+time grows linearly with $n(W+1)$, over six orders of magnitude, independently of the number of
+items alone. Bottom-up fills about $8\times10^{8}$ cells per second (a 1.7~GB table of
+$4.6\times10^8$ cells in about 560~ms). Every DP failure is a memory failure, never a timeout
+(Table~\ref{tab:status}): for $n\ge1600$ most tables need more than 2~GiB. The 10 instances solved at
+$n=4000$ and $n=10\,000$ are the \texttt{greedy\_trap} ones, whose capacity stays below 1000.
+
+\subsection{Exhaustive search versus dynamic programming}
+
+\begin{table}[H]
+\centering\tablefont
+\resizebox{\linewidth}{!}{\input{tables/tab_es_vs_dp.tex}}
+\caption{Mean time (ms) of the five 0/1 algorithms on the instances solved by all of them.}
+\label{tab:es-dp}
+\end{table}
+
+\begin{figure}[H]
+\centering
+\includegraphics[width=0.82\linewidth]{fig_es_vs_dp.png}
+\caption{Exhaustive search vs.\ dynamic programming on the instances solved by all five algorithms
+(1000 instances for $n\le20$, 10 for $n=30$, 7 for $n=50$).}
+\label{fig:es-dp}
+\end{figure}
+
+\begin{table}[H]
+\centering\tablefont
+\begin{tabular}{lll}
+\toprule
+ & Exhaustive search & Dynamic programming \\
+\midrule
+Time & $\Theta(2^n)$, measured $\approx 4$~ns per node & $\Theta(nW)$, measured $\approx 1.2$~ns per cell (BU) \\
+Space & $O(n)$ (DFS), $O(2^n)$ (BFS) & $\Theta(nW)$ (full table) \\
+Limiting resource & time (DFS), memory (BFS) & memory \\
+Largest size solved (all families) & $n=20$ (DFS also $n=30$) & $n=1000$ \\
+Largest size solved (some families) & $n=50$ & $n=10\,000$ (small $W$) \\
+Depends on & $n$ and how many items fit & $n$ and $W$ \\
+Correctness & exact, value identical to DP & exact \\
+\bottomrule
+\end{tabular}
+\caption{Summary of the comparison between the two paradigms.}
+\label{tab:es-dp-summary}
+\end{table}
+
+\paragraph{Interpretation.} For $n=10$ exhaustive search is the fastest (8~$\mu$s vs.\ 19--40~$\mu$s): the
+tree has only about 2\,000 nodes, fewer than the $n(W+1)\approx23\,000$ table cells. From $n=20$ the
+exponential term wins: DFS is 30 times slower than bottom-up DP (5~ms vs.\ 0.16~ms), and on the
+hard families at $n=30$ about $10^4$ times slower (about 4.5~s vs.\ 0.5~ms). The crossing point is
+where $2^{n}$ exceeds $nW$, here between $n=10$ and $n=20$.
+
+\subsection{Fractional knapsack}
+
+\begin{table}[H]
+\centering\tablefont
+\input{tables/tab_greedy_time.tex}
+\caption{Greedy strategies: mean time (ms) over all 1000 instances of each size.}
+\label{tab:greedy-time}
+\end{table}
+
+\begin{table}[H]
+\centering\tablefont
+\resizebox{\linewidth}{!}{\input{tables/tab_greedy_quality.tex}}
+\caption{Solution quality of S1 and S2 relative to S3 (the optimum): mean and maximum relative gap,
+and share of instances where the strategy reaches the optimal value. S3 has gap 0 by definition.}
+\label{tab:greedy-quality}
+\end{table}
+
+\begin{table}[H]
+\centering\tablefont
+\resizebox{\linewidth}{!}{\input{tables/tab_greedy_family.tex}}
+\caption{Solution quality of S1 and S2 by family (all sizes, 1500 instances per family).}
+\label{tab:greedy-family}
+\end{table}
+
+\begin{figure}[H]
+\centering
+\includegraphics[width=0.49\linewidth]{fig_greedy_time.png}\hfill
+\includegraphics[width=0.49\linewidth]{fig_greedy_gap.png}
+\caption{Left: execution time of the three strategies. Right: mean gap to the optimum.}
+\label{fig:greedy}
+\end{figure}
+
+\paragraph{Interpretation.} The three strategies take the same time: their curves overlap and grow
+slightly faster than linearly (0.16~ms at $n=1000$, 2.1~ms at $n=10\,000$: a factor 13 for 10 times
+more items, matching $n\log n$, since $10\cdot\log 10^4/\log 10^3\approx13.3$). Below $n=100$ the
+times are a few microseconds and dominated by measurement noise. Quality, on the other hand, differs
+widely: S1 loses about 8\% of the value on average and S2 about 8.6\%, with worst cases up to 87\%.
+
+An example (instance KB000003, \texttt{uncorrelated}, $n=10$, $W=2316$): S1 obtains 4308.02, S2
+4063.69 and S3 4342.45. The 0/1 optimum is 3946, below all three, as expected for a relaxation.
+
+\subsection{Comparative analysis and discussion}
+
+\subsubsection*{Exhaustive search}
+
+\paragraph{Do the three algorithms always return the same optimal value?}
+Yes. On the 2\,054 instances where at least two exhaustive algorithms finished, the values are
+identical, and they are identical to the DP values (Table~\ref{tab:agreement}). This is guaranteed by
+construction: all three enumerate exactly the same set of feasible leaves and keep the maximum. The
+\emph{item sets} may differ when several subsets are optimal (e.g.\ \texttt{multiple\_optima}, where
+all items are identical). The two DFS versions always return the same set (2\,054/2\,054), because
+they visit the leaves in the same order and keep the first strictly better one. BFS returns a
+different set in 20\% of the cases, because it scans the leaves in a different order (subsets that
+exclude the first items come first).
+
+\begin{table}[H]
+\centering\tablefont
+\input{tables/tab_agreement.tex}
+\caption{Agreement between all algorithms that solved an instance (0/1 problem).}
+\label{tab:agreement}
+\end{table}
+
+\paragraph{Do recursive and iterative DFS have different theoretical complexities? Why might their
+empirical times differ?}
+No: both visit the same nodes in the same order, so both are $\Theta(2^n)$ in time and $O(n)$ in
+space. They differ only in constant factors. Our iterative version is 10--20\% faster on large
+trees: 4.21 vs.\ 5.01~ms at $n=20$, 8.4~s vs.\ 10~s on a full tree of $2^{31}$ nodes. This is why
+iterative DFS solved all 5 \texttt{large\_capacity} instances at $n=30$ while recursive DFS timed out
+on 4 of them (Table~\ref{tab:es-family}). A recursive call has to push a frame (return address,
+saved registers, arguments), and the JVM limits inlining of recursive methods, whereas the iterative
+loop only writes into four preallocated arrays that stay in the CPU cache. In the other direction,
+the iterative version copies a 64-bit mask per node instead of flipping one array entry, and the
+recursive version is limited by the thread's stack size, which is harmless here because the depth is
+only $n+1$.
+
+\paragraph{What are the differences between DFS and BFS in terms of memory consumption?}
+DFS stores one path of the tree ($O(n)$); BFS stores a whole level ($O(2^n)$). Measured on the same
+instances (Table~\ref{tab:es-mem}): 295~bytes for DFS against 14.4~MB for BFS at $n=20$, a factor of
+50\,000. At $n=30$ the frontier grows towards $2^{30}$ nodes (for instance KB002001 the next level alone
+would have needed 3.4~GB) and BFS failed with \texttt{MEMORY\_LIMIT} on 40 of the 50 instances, while DFS kept using a few hundred
+bytes. Memory also costs time: BFS is about 2 times slower than DFS at $n=20$ (9.3 vs.\ 4.2~ms), and
+Figure~\ref{fig:es-scatter} shows its points above the DFS points for the same number of nodes,
+because it allocates new arrays for every level and its frontier no longer fits in the cache.
+BFS is therefore limited by memory, while DFS is limited only by time.
+
+\paragraph{How does the number of items affect their execution times?}
+Exponentially. Each item adds one level, which doubles the number of leaves. The measured time goes
+from 8~$\mu$s ($n=10$) to 5~ms ($n=20$) to about 5~s ($n=30$): a factor of about 1000 for every 10 extra
+items, i.e.\ $2^{10}$. The capacity modulates this through the feasibility check: when only a few
+items fit (\texttt{small\_capacity}, \texttt{greedy\_trap}) the number of feasible subsets is
+polynomial in $n$ and the search stays fast even at $n=50$ (8 instances solved in 0.9~s on average),
+but in the worst case (all items fit) the whole $2^{n+1}-1$ tree is visited.
+
+\paragraph{At what problem size do exhaustive search approaches become impractical?}
+With a 10~s limit: BFS at $n=30$ (memory), DFS at $n=30$ on hard instances (8--10~s, just under or
+over the limit) and at $n=50$ for all but the 8 easy instances (42 timeouts). By extrapolation from the
+measured rate of $2.5\times10^{8}$ nodes per second (this is not a measurement), a full tree would take
+about 2.5 hours at $n=40$ and about 100 days at $n=50$. Exhaustive search is therefore practical only
+up to about $n\approx25$--30.
+
+\subsubsection*{Dynamic programming}
+
+\paragraph{Do both implementations always return the same optimal value?}
+Yes, on all 2\,491 instances solved by both (Table~\ref{tab:agreement}), and they also match the
+exhaustive results whenever those exist. Both evaluate the same recurrence over the same states. The
+item sets differ on 23\% of these instances (those with several optimal subsets), because of the
+reconstruction order:
+top-down reconstructs from item 1 forward and leaves out an item whenever leaving it out is just as
+good, so it prefers to drop the \emph{first} items; bottom-up reconstructs from item $n$ backward and
+prefers to drop the \emph{last} ones. (Top-down and BFS share the same tie-breaking, and indeed
+return identical sets on all 2\,017 common instances.)
+
+\paragraph{What are the advantages and limitations of memoization and tabulation?}
+\emph{Memoization} (top-down) follows the recursion directly from the definition and computes only
+the states reachable from $(1,W)$. This pays off when few states are reachable: at $n=10$ it computes
+only 2\% of the table and is twice as fast as bottom-up, and on \texttt{multiple\_optima} at
+$n=1000$ (identical items, so few distinct remaining capacities) only 0.2\% of the states and is
+faster (445 vs.\ 775~ms). Its limitations are the cost of a recursive call and of the memo check per
+state, the random memory access pattern, and the $O(n)$ recursion depth, which needs a large stack
+(we had to run it in a thread with a 256~MB stack for $n=10\,000$).
+Our implementation still allocates the full table, so it saves time but not memory. A hash map would
+save memory, at a much higher cost per state.
+\emph{Tabulation} (bottom-up) computes every cell, even useless ones, but with two tight loops, no
+calls and sequential memory access. It cannot overflow the stack and is easy to reduce to two rows
+($O(W)$ memory) when only the value is needed (not done here, because we reconstruct the items).
+
+\paragraph{Is one implementation consistently faster than the other?}
+Bottom-up is faster from $n=20$ onward, by a factor of 2.4 to 5.3 that grows with $n$
+(Table~\ref{tab:dp}), even though top-down computes only 45--70\% of the states. The cost per
+state is what decides: a recursive call with a memo lookup costs several times more than one
+iteration of a loop over contiguous memory. Top-down is faster only when it skips most of the table
+($n=10$, \texttt{multiple\_optima}), so neither is faster in every case, but bottom-up is faster
+on almost every instance.
+
+\paragraph{How does the knapsack capacity affect execution time and memory consumption?}
+Both are proportional to $W$ for a fixed $n$: the table has $(n+1)(W+1)$ cells.
+Table~\ref{tab:dp-family} shows this at $n=1000$: \texttt{greedy\_trap} ($W\approx750$) needs 2.9~MB
+and 2.5~ms, \texttt{small\_capacity} ($W\approx58\,000$) needs 222~MB and 89~ms, and
+\texttt{large\_capacity} ($W\approx459\,000$) needs 1.7~GB and 562~ms. Figure~\ref{fig:dp-cells}
+shows that the time depends only on the product $n(W+1)$.
+
+\paragraph{Why can dynamic programming solve larger instances than exhaustive search?}
+Because it solves each distinct sub-problem $(i,c)$ once. Exhaustive search explores every subset,
+even though many different subsets of the first $i$ items leave the same remaining capacity $c$; DP
+merges all of them into one state. The number of states, $n(W+1)$, grows polynomially in $n$, while
+the number of subsets $2^n$ grows exponentially. At $n=1000$ the table has about $2.3\times10^8$
+cells while the tree has $2^{1001}$ nodes. Hence DP solved every sampled instance up to $n=1000$,
+while exhaustive search stopped at $n=30$.
+
+\paragraph{Does dynamic programming always perform efficiently when the capacity becomes very
+large?}
+No. $\Theta(nW)$ is polynomial in the \emph{value} of $W$ but exponential in the number of bits
+needed to write it, so the algorithm is pseudo-polynomial, which is consistent with the problem being
+NP-hard. In our runs the memory ran out first: for $n\ge1600$, 29 to 45 of the 50 instances need a
+table larger than 2~GiB (e.g.\ $n=10\,000$, $W\approx4.5\times10^6$ needs about 180~GB). If the values
+of the instance were scaled by 1000 (same instance, multiplied units), DP would become 1000 times
+slower, whereas exhaustive search would not change.
+
+\subsubsection*{Exhaustive search vs.\ dynamic programming}
+Table~\ref{tab:es-dp-summary} summarizes the comparison. Theory and measurements agree closely.
+Exhaustive time follows $2^n$: it is proportional to the visited nodes, Figure~\ref{fig:es-scatter}.
+DP time follows $nW$: it is proportional to the table cells, Figure~\ref{fig:dp-cells}. In memory,
+DFS stays at a few hundred bytes, BFS explodes as $2^n$, and DP grows as $nW$, up to gigabytes. Every
+algorithm returned an optimal value on every instance it solved (verified against each other and
+against brute force), so the choice between them depends only on resources. Use DP when $nW$ fits in
+memory; exhaustive DFS only for very small $n$, or when $W$ is huge and $n$ small (for example
+$n=25$ with $W=10^9$, where DP is impossible but DFS takes a fraction of a second).
+
+\subsubsection*{Fractional knapsack}
+
+\paragraph{Do the three strategies always produce the same solution?}
+No. S1 matches the optimal value on 40--56\% of the instances and S2 on 30--34\%
+(Table~\ref{tab:greedy-quality}). They coincide when their sort order is the same as the ratio
+order, which depends on the family (Table~\ref{tab:greedy-family}). On \texttt{subset\_sum} ($v=w$)
+and \texttt{multiple\_optima} (identical items) all ratios are equal, so every strategy fills the
+knapsack with the same value. On \texttt{strongly\_correlated} ($v=w+100$) the ratio $1+100/w$
+decreases with $w$, so ``lightest first'' (S2) \emph{is} the ratio order and S2 is always optimal,
+while S1 loses 14\%. On \texttt{inverse\_strongly\_correlated} ($v=w-100$) the ratio $1-100/w$
+increases with $w$, which is also the value order, so S1 is always optimal and S2 loses 15\%.
+
+\paragraph{Which strategy produces the highest total value?}
+S3 (highest ratio first), on every one of the 15\,000 instances; S1 and S2 never exceed it (this is
+also checked by the self-test). Between the other two, S1 is slightly better on average (7.8\% vs.\
+8.6\% mean gap), but the ranking depends on the family: S1 is better on
+\texttt{almost\_equal\_weights} (0.02\% vs.\ 31\%), S2 on \texttt{small\_capacity} (14\% vs.\
+47\%).
+
+\paragraph{Does selecting the highest-value items first guarantee an optimal solution?}
+No. A valuable item may also be very heavy and use the capacity badly. On
+\texttt{small\_capacity} S1 loses 47\% on average and up to 87\%: it fills the small knapsack with a
+few heavy items while many light items with a better ratio are left out. A minimal
+counter-example: $W=10$, items $(w,v)=(10,10)$ and $(5,9)$; S1 takes the first item, for value 10,
+while the optimum takes all of the second item and half of the first, for $9+5=14$.
+
+\paragraph{Does selecting the lightest items first guarantee an optimal solution?}
+No. Light items may be almost worthless. On \texttt{almost\_equal\_weights} the weights are all close,
+so the weight order is essentially arbitrary with respect to value, and S2 loses 31\% on average
+(up to 77\%). Counter-example: $W=10$, items $(1,1)$ and $(10,100)$; S2 takes the first item and then
+$9/10$ of the second, for $1+90=91$, while the optimum takes all of the second, for 100.
+
+\paragraph{Why does selecting items according to their value-to-weight ratio guarantee an optimal
+solution?}
+Because in the fractional problem every unit of capacity can be filled independently, and the best
+use of one unit of weight is the item with the highest value per unit, $v_i/w_i$. An exchange
+argument makes this formal. Let items be sorted so that $v_1/w_1\ge v_2/w_2\ge\dots$, let $G$ be the
+greedy solution and $O$ an optimal one, and let $j$ be the first item with $x^O_j<x^G_j$. Greedy
+takes items in order as long as they fit, so $O$ must use the missing weight $\delta=(x^G_j-x^O_j)w_j$
+on items $k>j$, whose ratio is $\le v_j/w_j$. Moving that weight $\delta$ from those items back to
+item $j$ keeps the solution feasible and changes the value by
+$\delta\,(v_j/w_j - v_k/w_k)\ge0$. Repeating the exchange turns $O$ into $G$ without ever lowering the
+value, so $G$ is optimal. This argument fails for the 0/1 problem: items cannot be split, so the
+weight $\delta$ cannot be exchanged freely. That is why the ratio greedy is only a heuristic (and an
+upper bound) for the 0/1 knapsack, while for the fractional problem it is exact.
+
+\paragraph{Do the three strategies have the same theoretical time complexity?}
+Yes. All three are one sort, $O(n\log n)$, followed by one linear scan, $O(n)$; only the comparison
+key changes, and every key is computed in $O(1)$ (S3 compares $v_aw_b$ with $v_bw_a$, two
+multiplications).
+
+\paragraph{Is there a significant difference in their empirical execution times?}
+No. At every size $n\ge100$ the three means are within 10\% of each other (e.g.\ 2.19, 2.17 and
+2.10~ms at $n=10\,000$), and the three curves of Figure~\ref{fig:greedy} overlap. S3 is
+consistently about 5\% faster; this small difference most likely comes from the sort (Java's
+TimSort performs fewer comparisons when the input already contains ordered runs, and this depends on
+the key), not from the strategy itself. Below $n=100$ the times are
+a few microseconds and the differences are measurement noise, not real effects.
 
 \end{document}
