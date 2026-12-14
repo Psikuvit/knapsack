@@ -44,7 +44,7 @@ javac --release 17 -d out src/knapsack/*.java
 
 java -cp out knapsack.Main selftest                   # 3000 random instances vs brute force
 java -cp out knapsack.Main solve data KB002001        # demo: solve one instance with all 8 algorithms
-java -Xmx6g -cp out knapsack.Main bench data results  # full experiment (about 1 hour)
+java -Xmx6g -cp out knapsack.Main bench data results  # full experiment (about 40 minutes)
 java -cp out knapsack.Main summary results report     # regenerate report/tables and report/figures
 ```
 
