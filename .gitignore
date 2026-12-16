@@ -1,7 +1,6 @@
-out/
-out-bench/
 data/
-*.class
+cpp/knapsack
+cpp/*.exe
 
 # LaTeX build files
 *.aux
