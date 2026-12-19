@@ -2,6 +2,8 @@
 
 USTHB, Advanced Algorithms and Complexity (SOFT.ENG-ING3), 2026/2027.
 
+**Final report (PDF): [Knapsack_Report.pdf](Knapsack_Report.pdf)**
+
 C++17 implementation, standard library only. Every algorithm returns the value **and** the solution
 (selected item ids; for the fractional problem, the fraction taken of each item).
 
